@@ -7,7 +7,7 @@ const RecipeScraper = require('./scraper');
 
 // Inicializace
 const app = express();
-const PORT = 3000;
+const PORT = process.env.PORT || 3000;
 const CLAUDE_API_KEY = process.env.CLAUDE_API_KEY || '';
 const scraper = new RecipeScraper(CLAUDE_API_KEY);
 

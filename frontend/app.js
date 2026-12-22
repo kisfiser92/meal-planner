@@ -1,4 +1,4 @@
-const API_URL = 'http://localhost:3000/api';
+const API_URL = '/api';
 
 const mealPlanDiv = document.getElementById('mealPlan');
 const btnGenerateWeek = document.getElementById('btnGenerateWeek');
