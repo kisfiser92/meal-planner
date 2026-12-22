@@ -499,6 +499,12 @@ function filterAndSortRecipes() {
 }
 
 function renderRecipesList(recipes) {
+  // Aktualizuj počet receptů
+  const countEl = document.getElementById('recipesCount');
+  if (countEl) {
+    countEl.textContent = `(${allRecipes.length})`;
+  }
+
   if (recipes.length === 0) {
     recipesListDiv.innerHTML = `
       <div class="empty-state">
