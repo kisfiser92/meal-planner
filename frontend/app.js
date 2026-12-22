@@ -186,47 +186,6 @@ function renderMealPlan(meals) {
   mealPlanDiv.innerHTML = html;
 }
 
-function renderStars(rating, recipeId, isCard = false) {
-  const stars = [];
-  for (let i = 1; i <= 5; i++) {
-    const filled = i <= rating ? 'filled' : '';
-    stars.push(`<span class="star ${filled}" data-rating="${i}" data-recipe="${recipeId}" onclick="setRating(${recipeId}, ${i})">★</span>`);
-  }
-  
-  return `
-    <div class="rating ${isCard ? 'rating-card' : ''}">
-      <div class="stars">
-        ${stars.join('')}
-      </div>
-    </div>
-  `;
-}
-
-async function setRating(recipeId, rating) {
-  try {
-    const response = await fetch(`${API_URL}/recipes/${recipeId}/rating`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ rating })
-    });
-    
-    if (response.ok) {
-      const stars = document.querySelectorAll(`.star[data-recipe="${recipeId}"]`);
-      stars.forEach(star => {
-        const starRating = parseInt(star.dataset.rating);
-        if (starRating <= rating) {
-          star.classList.add('filled');
-        } else {
-          star.classList.remove('filled');
-        }
-      });
-    }
-  } catch (error) {
-    console.error('Chyba při ukládání hodnocení:', error);
-    alert('Chyba při ukládání hodnocení');
-  }
-}
-
 function showMealDetail(index) {
   fetch(`${API_URL}/meal-plan`)
     .then(res => res.json())
@@ -253,43 +212,6 @@ function showMealDetail(index) {
     });
 }
 
-async function saveNotes(recipeId, event) {
-  const notesInput = document.getElementById('notesInput');
-  const notes = notesInput.value.trim();
-  
-  try {
-    const response = await fetch(`${API_URL}/recipes/${recipeId}/notes`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ notes })
-    });
-    
-    if (response.ok) {
-      const notesDisplay = document.getElementById('notesDisplay');
-      if (notes) {
-        notesDisplay.textContent = notes;
-        notesDisplay.classList.remove('empty');
-      } else {
-        notesDisplay.textContent = 'Zatím žádné poznámky';
-        notesDisplay.classList.add('empty');
-      }
-      
-      notesInput.value = '';
-      
-      const btn = event.target;
-      const originalText = btn.textContent;
-      btn.textContent = '✓ Uloženo';
-      btn.style.background = '#28a745';
-      setTimeout(() => {
-        btn.textContent = originalText;
-        btn.style.background = '';
-      }, 1500);
-    }
-  } catch (error) {
-    alert('Chyba při ukládání poznámek: ' + error.message);
-  }
-}
-
 function switchTab(tabName) {
   document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
   document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
@@ -314,8 +236,6 @@ function closeModal(modal) {
 
 window.showMealDetail = showMealDetail;
 window.regenerateMeal = regenerateMeal;
-window.setRating = setRating;
-window.saveNotes = saveNotes;
 
 async function showShoppingList() {
   shoppingListContent.innerHTML = '<p class="loading">Načítám ingredience...</p>';
@@ -621,14 +541,6 @@ function renderRecipesList(recipes) {
   `).join('');
   
   recipesListDiv.innerHTML = html;
-}
-
-function renderStarsStatic(rating) {
-  let stars = '';
-  for (let i = 1; i <= 5; i++) {
-    stars += i <= rating ? '⭐' : '☆';
-  }
-  return stars;
 }
 
 async function showRecipeDetail(recipeId) {
