@@ -14,7 +14,6 @@
         <button id="btnGenerateWeek" class="btn btn-primary">Vygenerovat nový týden</button>
         <button id="btnShoppingList" class="btn btn-secondary">🛒 Nákupní seznam</button>
         <button id="btnViewRecipes" class="btn btn-secondary">📋 Moje recepty</button>
-        <button id="btnManageTags" class="btn btn-secondary">🏷️ Správa štítků</button>
       </div>
     </header>
 
@@ -81,19 +80,7 @@
         <div class="form-group search-group">
           <input type="text" id="searchRecipes" placeholder="🔍 Hledat recept...">
         </div>
-        <div class="form-group sort-group">
-          <label>Seřadit podle:</label>
-          <select id="sortRecipes">
-            <option value="name">Názvu (A-Z)</option>
-            <option value="date">Data přidání (nejnovější)</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label>Filtrovat podle štítků:</label>
-          <div id="filterTagsSelect" class="tags-filter">
-            <p class="loading">Načítám štítky...</p>
-          </div>
-        </div>
+        <button id="btnManageTagsInModal" class="btn btn-small btn-secondary">🏷️ Štítky</button>
       </div>
 
       <div id="recipesList" class="recipes-list">

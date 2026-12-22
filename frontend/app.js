@@ -23,7 +23,6 @@ const recipeIngredientsInput = document.getElementById('recipeIngredients');
 const recipeInstructionsInput = document.getElementById('recipeInstructions');
 
 const searchRecipesInput = document.getElementById('searchRecipes');
-const sortRecipesSelect = document.getElementById('sortRecipes');
 const recipesListDiv = document.getElementById('recipesList');
 
 const btnSaveEdit = document.getElementById('btnSaveEdit');
@@ -34,7 +33,7 @@ const editRecipeInstructionsInput = document.getElementById('editRecipeInstructi
 const btnCopyList = document.getElementById('btnCopyList');
 const shoppingListContent = document.getElementById('shoppingListContent');
 
-const btnManageTags = document.getElementById('btnManageTags');
+const btnManageTagsInModal = document.getElementById('btnManageTagsInModal');
 const modalManageTags = document.getElementById('modalManageTags');
 const tagNameInput = document.getElementById('tagName');
 const tagCategorySelect = document.getElementById('tagCategory');
@@ -42,7 +41,6 @@ const btnSaveTag = document.getElementById('btnSaveTag');
 const tagsListDiv = document.getElementById('tagsList');
 const recipeTagsSelectDiv = document.getElementById('recipeTagsSelect');
 const editRecipeTagsSelectDiv = document.getElementById('editRecipeTagsSelect');
-const filterTagsSelectDiv = document.getElementById('filterTagsSelect');
 
 let currentEditRecipeId = null;
 let allRecipes = [];
@@ -51,18 +49,20 @@ let currentMealPlan = [];
 let allTags = [];
 let selectedRecipeTags = [];
 let selectedEditRecipeTags = [];
-let selectedFilterTags = [];
 
 loadMealPlan();
 
 btnGenerateWeek.addEventListener('click', generateNewWeek);
 btnViewRecipes.addEventListener('click', showRecipesList);
 btnShoppingList.addEventListener('click', showShoppingList);
-btnManageTags.addEventListener('click', showManageTags);
 btnAddRecipeModal.addEventListener('click', () => {
   closeModal(modalRecipesList);
   loadTagsForRecipeForm();
   openModal(modalAddRecipe);
+});
+btnManageTagsInModal.addEventListener('click', () => {
+  closeModal(modalRecipesList);
+  showManageTags();
 });
 
 closeBtns.forEach(btn => {
@@ -90,7 +90,6 @@ btnCopyList.addEventListener('click', copyShoppingList);
 btnSaveTag.addEventListener('click', saveTag);
 
 searchRecipesInput.addEventListener('input', filterAndSortRecipes);
-sortRecipesSelect.addEventListener('change', filterAndSortRecipes);
 
 window.addEventListener('click', (e) => {
   if (e.target === modalAddRecipe) closeModal(modalAddRecipe);
@@ -326,18 +325,6 @@ function showMealDetail(index) {
 
           <h3>Postup přípravy</h3>
           <p>${meal.recipe.instructions}</p>
-
-          <div class="notes-section">
-            <h3>📝 Poznámky</h3>
-            ${meal.recipe.notes
-              ? `<div class="notes-display" id="notesDisplay">${meal.recipe.notes}</div>`
-              : `<div class="notes-display empty" id="notesDisplay">Zatím žádné poznámky</div>`
-            }
-            <textarea id="notesInput" placeholder="Přidej poznámku...">${meal.recipe.notes || ''}</textarea>
-            <button class="btn btn-primary btn-small save-notes-btn" onclick="saveNotes(${meal.recipe.id}, event)">
-              Uložit poznámky
-            </button>
-          </div>
 
           ${meal.recipe.source ? `<p style="margin-top: 20px; font-size: 13px; color: #999;">Zdroj: ${meal.recipe.source}</p>` : ''}
         </div>
@@ -642,9 +629,6 @@ async function showRecipesList() {
   recipesListDiv.innerHTML = '<p class="loading">Načítám recepty...</p>';
   openModal(modalRecipesList);
 
-  // Načti tagy pro filtrování
-  await loadTagsForFilter();
-
   try {
     const response = await fetch(`${API_URL}/recipes`);
     allRecipes = await response.json();
@@ -668,30 +652,13 @@ async function showRecipesList() {
 
 function filterAndSortRecipes() {
   const searchTerm = searchRecipesInput.value.toLowerCase();
-  const sortBy = sortRecipesSelect.value;
 
-  let filtered = allRecipes.filter(recipe => {
-    // Filtr podle textu
-    const matchesSearch = recipe.name.toLowerCase().includes(searchTerm);
+  let filtered = allRecipes.filter(recipe =>
+    recipe.name.toLowerCase().includes(searchTerm)
+  );
 
-    // Filtr podle tagů
-    let matchesTags = true;
-    if (selectedFilterTags.length > 0) {
-      const recipeTagIds = (recipe.tags || []).map(t => t.id);
-      matchesTags = selectedFilterTags.every(tagId => recipeTagIds.includes(tagId));
-    }
-
-    return matchesSearch && matchesTags;
-  });
-
-  filtered.sort((a, b) => {
-    if (sortBy === 'name') {
-      return a.name.localeCompare(b.name, 'cs');
-    } else if (sortBy === 'date') {
-      return new Date(b.created_at) - new Date(a.created_at);
-    }
-    return 0;
-  });
+  // Vždy řadit podle názvu A-Z
+  filtered.sort((a, b) => a.name.localeCompare(b.name, 'cs'));
 
   renderRecipesList(filtered);
 }
@@ -771,18 +738,6 @@ async function showRecipeDetail(recipeId) {
 
         <h3>Postup přípravy</h3>
         <p>${recipe.instructions}</p>
-
-        <div class="notes-section">
-          <h3>📝 Poznámky</h3>
-          ${recipe.notes
-            ? `<div class="notes-display" id="notesDisplay">${recipe.notes}</div>`
-            : `<div class="notes-display empty" id="notesDisplay">Zatím žádné poznámky</div>`
-          }
-          <textarea id="notesInput" placeholder="Přidej poznámku...">${recipe.notes || ''}</textarea>
-          <button class="btn btn-primary btn-small save-notes-btn" onclick="saveNotes(${recipe.id}, event)">
-            Uložit poznámky
-          </button>
-        </div>
 
         ${recipe.source ? `<p style="margin-top: 20px; font-size: 13px; color: #999;">Zdroj: ${recipe.source}</p>` : ''}
       </div>
@@ -1018,11 +973,6 @@ async function loadTagsForEditForm() {
   renderTagsCheckboxes(editRecipeTagsSelectDiv, selectedEditRecipeTags, 'toggleEditRecipeTag');
 }
 
-async function loadTagsForFilter() {
-  await loadTags();
-  renderTagsCheckboxes(filterTagsSelectDiv, selectedFilterTags, 'toggleFilterTag');
-}
-
 function renderTagsCheckboxes(container, selectedTags, toggleFunction) {
   if (allTags.length === 0) {
     container.innerHTML = '<p class="empty-state-small">Zatím žádné štítky. Vytvoř je v Správě štítků.</p>';
@@ -1091,16 +1041,6 @@ function toggleEditRecipeTag(tagId) {
   } else {
     selectedEditRecipeTags.push(tagId);
   }
-}
-
-function toggleFilterTag(tagId) {
-  const index = selectedFilterTags.indexOf(tagId);
-  if (index > -1) {
-    selectedFilterTags.splice(index, 1);
-  } else {
-    selectedFilterTags.push(tagId);
-  }
-  filterAndSortRecipes();
 }
 
 window.showRecipeDetail = showRecipeDetail;
