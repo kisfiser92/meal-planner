@@ -118,17 +118,9 @@ async function loadMealPlan() {
 }
 
 async function generateNewWeek() {
-  const hasLocked = currentMealPlan.some(m => m.locked);
-  
-  if (hasLocked) {
-    if (!confirm('Opravdu chceš vygenerovat nový týden? Zamknutá jídla zůstanou.')) {
-      return;
-    }
-  }
-  
   btnGenerateWeek.disabled = true;
   btnGenerateWeek.textContent = 'Generuji...';
-  
+
   try {
     const response = await fetch(`${API_URL}/meal-plan/generate`, {
       method: 'POST'
@@ -144,62 +136,7 @@ async function generateNewWeek() {
   }
 }
 
-async function toggleLock(mealIndex) {
-  const meal = currentMealPlan[mealIndex];
-  const newLockState = !meal.locked;
-  
-  try {
-    const response = await fetch(`${API_URL}/meal-plan/lock`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ 
-        mealIndex, 
-        locked: newLockState 
-      })
-    });
-    
-    if (response.ok) {
-      meal.locked = newLockState;
-      renderMealPlan(currentMealPlan);
-    }
-  } catch (error) {
-    alert('Chyba při zamykání: ' + error.message);
-  }
-}
-
-async function unlockAll() {
-  if (!confirm('Odemknout všechna jídla?')) {
-    return;
-  }
-  
-  try {
-    for (let i = 0; i < currentMealPlan.length; i++) {
-      if (currentMealPlan[i].locked) {
-        await fetch(`${API_URL}/meal-plan/lock`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ 
-            mealIndex: i, 
-            locked: false 
-          })
-        });
-      }
-    }
-    
-    await loadMealPlan();
-  } catch (error) {
-    alert('Chyba při odemykání: ' + error.message);
-  }
-}
-
 async function regenerateMeal(mealIndex) {
-  const meal = currentMealPlan[mealIndex];
-  
-  if (meal.locked) {
-    alert('Toto jídlo je zamknuté. Nejdřív ho odemkni.');
-    return;
-  }
-  
   try {
     const response = await fetch(`${API_URL}/meal-plan/regenerate`, {
       method: 'POST',
@@ -220,30 +157,14 @@ async function regenerateMeal(mealIndex) {
 }
 
 function renderMealPlan(meals) {
-  const hasLocked = meals.some(m => m.locked);
-  
-  const unlockBtn = hasLocked 
-    ? '<button class="btn btn-secondary btn-small unlock-all-btn" onclick="unlockAll()">🔓 Odemknout vše</button>'
-    : '';
-  
   const html = `
-    <div style="margin-bottom: 20px; display: flex; align-items: center;">
-      <div style="flex: 1;"></div>
-      ${unlockBtn}
-    </div>
     <div class="meal-grid">
       ${meals.map((meal, index) => {
         const dayLabel = index < 3 ? `${index + 1}. jídlo` : 'Alternativa';
-        const lockedClass = meal.locked ? 'locked' : '';
-        const lockIcon = meal.locked ? '🔒' : '🔓';
-        const lockClass = meal.locked ? 'locked' : 'unlocked';
-        
+
         return `
-          <div class="meal-card ${lockedClass}">
-            <h3>
-              ${dayLabel}
-              ${meal.locked ? '<span class="locked-badge">Zamknuto</span>' : ''}
-            </h3>
+          <div class="meal-card">
+            <h3>${dayLabel}</h3>
             <h2>${meal.recipe.name}</h2>
             <div class="ingredients-preview">
               ${meal.recipe.ingredients.slice(0, 3).join(', ')}${meal.recipe.ingredients.length > 3 ? '...' : ''}
@@ -252,9 +173,6 @@ function renderMealPlan(meals) {
               <button class="btn btn-small btn-secondary" onclick="showMealDetail(${index})">
                 Zobrazit detail
               </button>
-              <span class="lock-icon ${lockClass}" onclick="toggleLock(${index})" title="${meal.locked ? 'Odemknout' : 'Zamknout'}">
-                ${lockIcon}
-              </span>
               <button class="btn btn-small btn-icon" onclick="regenerateMeal(${index})" title="Vygenerovat jiné jídlo">
                 🔄
               </button>
@@ -264,7 +182,7 @@ function renderMealPlan(meals) {
       }).join('')}
     </div>
   `;
-  
+
   mealPlanDiv.innerHTML = html;
 }
 
@@ -398,8 +316,6 @@ window.showMealDetail = showMealDetail;
 window.regenerateMeal = regenerateMeal;
 window.setRating = setRating;
 window.saveNotes = saveNotes;
-window.toggleLock = toggleLock;
-window.unlockAll = unlockAll;
 
 async function showShoppingList() {
   shoppingListContent.innerHTML = '<p class="loading">Načítám ingredience...</p>';
@@ -436,7 +352,6 @@ function renderShoppingList(meals) {
         <h3 class="shopping-meal-title">
           <span>${dayLabel}</span>
           <span style="color: #333; font-weight: normal;">— ${meal.recipe.name}</span>
-          ${meal.locked ? '<span class="locked-badge">🔒 Zamknuto</span>' : ''}
         </h3>
         <ul class="shopping-ingredients">
           ${meal.recipe.ingredients.map((ingredient, ingIndex) => `
