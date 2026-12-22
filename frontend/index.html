@@ -2,8 +2,17 @@
 <html lang="cs">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Jídelníček">
+  <meta name="theme-color" content="#10b981">
+  <meta name="mobile-web-app-capable" content="yes">
   <title>Rodinný jídelníček</title>
+  <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🍽️</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -14,7 +23,6 @@
         <button id="btnGenerateWeek" class="btn btn-primary">Vygenerovat nový týden</button>
         <button id="btnShoppingList" class="btn btn-secondary">🛒 Nákupní seznam</button>
         <button id="btnViewRecipes" class="btn btn-secondary">📋 Moje recepty</button>
-        <button id="btnAddRecipe" class="btn btn-secondary">➕ Přidat recept</button>
       </div>
     </header>
 
@@ -56,6 +64,12 @@
           <label>Postup přípravy:</label>
           <textarea id="recipeInstructions" rows="6" placeholder="1. Nakrájej maso..."></textarea>
         </div>
+        <div class="form-group">
+          <label>Štítky:</label>
+          <div id="recipeTagsSelect" class="tags-select">
+            <p class="loading">Načítám štítky...</p>
+          </div>
+        </div>
         <button id="btnSaveManual" class="btn btn-primary">Uložit recept</button>
       </div>
     </div>
@@ -65,20 +79,17 @@
   <div id="modalRecipesList" class="modal">
     <div class="modal-content modal-large">
       <span class="close">&times;</span>
-      <h2>📋 Moje recepty</h2>
-      
+
+      <div class="recipes-header">
+        <h2>📋 Moje recepty</h2>
+        <button id="btnAddRecipeModal" class="btn btn-primary">➕ Přidat recept</button>
+      </div>
+
       <div class="recipes-controls">
-        <div class="form-group">
+        <div class="form-group search-group">
           <input type="text" id="searchRecipes" placeholder="🔍 Hledat recept...">
         </div>
-        <div class="form-group">
-          <label>Seřadit podle:</label>
-          <select id="sortRecipes">
-            <option value="rating">Hodnocení (nejvyšší)</option>
-            <option value="name">Názvu (A-Z)</option>
-            <option value="date">Data přidání (nejnovější)</option>
-          </select>
-        </div>
+        <button id="btnManageTagsInModal" class="btn btn-small btn-secondary">🏷️ Štítky</button>
       </div>
 
       <div id="recipesList" class="recipes-list">
@@ -108,7 +119,7 @@
     <div class="modal-content">
       <span class="close">&times;</span>
       <h2>✏️ Upravit recept</h2>
-      
+
       <div class="form-group">
         <label>Název receptu:</label>
         <input type="text" id="editRecipeName" placeholder="Kuřecí řízek">
@@ -121,8 +132,41 @@
         <label>Postup přípravy:</label>
         <textarea id="editRecipeInstructions" rows="6"></textarea>
       </div>
+      <div class="form-group">
+        <label>Štítky:</label>
+        <div id="editRecipeTagsSelect" class="tags-select">
+          <p class="loading">Načítám štítky...</p>
+        </div>
+      </div>
       <button id="btnSaveEdit" class="btn btn-primary">Uložit změny</button>
       <button class="btn btn-secondary" onclick="closeModal(modalEditRecipe)">Zrušit</button>
+    </div>
+  </div>
+
+  <!-- Modal pro správu tagů -->
+  <div id="modalManageTags" class="modal">
+    <div class="modal-content">
+      <span class="close">&times;</span>
+      <h2>🏷️ Správa štítků</h2>
+
+      <div class="form-group">
+        <label>Název štítku:</label>
+        <input type="text" id="tagName" placeholder="Např. Vegetariánské">
+      </div>
+      <div class="form-group">
+        <label>Kategorie:</label>
+        <select id="tagCategory">
+          <option value="">Vyber kategorii...</option>
+          <option value="type">Typ jídla</option>
+          <option value="time">Časová náročnost</option>
+        </select>
+      </div>
+      <button id="btnSaveTag" class="btn btn-primary">Přidat štítek</button>
+
+      <h3 style="margin-top: 30px;">Existující štítky</h3>
+      <div id="tagsList" class="tags-list">
+        <p class="loading">Načítám štítky...</p>
+      </div>
     </div>
   </div>
 
