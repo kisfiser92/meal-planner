@@ -5,13 +5,13 @@ class MealGenerator {
     this.usedRecently = new Set();
   }
 
-  loadRecentHistory(weeks = 4) {
-    const recent = historyDb.getRecent(weeks);
+  async loadRecentHistory(weeks = 4) {
+    const recent = await historyDb.getRecent(weeks);
     this.usedRecently = new Set(recent.map(r => r.recipe_id));
   }
 
-  selectRecipe(excludeIds = []) {
-    const allRecipes = recipeDb.getAll();
+  async selectRecipe(excludeIds = []) {
+    const allRecipes = await recipeDb.getAll();
     let available = allRecipes.filter(r => !excludeIds.includes(r.id));
 
     if (available.length === 0) return null;
@@ -19,23 +19,19 @@ class MealGenerator {
     const notRecent = available.filter(r => !this.usedRecently.has(r.id));
     let pool = notRecent.length > 0 ? notRecent : available;
 
-    // Hodnocení je dočasně vypnuté, vybíráme náhodně
     return pool[Math.floor(Math.random() * pool.length)];
   }
 
-  // NOVÉ: Generuj plán s respektováním zamknutých jídel
-  generateWeekPlan(count = 4, lockedMeals = []) {
-    this.loadRecentHistory();
-    
+  async generateWeekPlan(count = 4, lockedMeals = []) {
+    await this.loadRecentHistory();
+
     const selected = [];
     const usedIds = [];
-    
-    // Nejdřív přidej zamknutá jídla na jejich pozice
+
     for (let i = 0; i < count; i++) {
       const locked = lockedMeals.find(m => m.index === i);
-      
+
       if (locked && locked.locked) {
-        // Zachovej zamknuté jídlo
         selected.push({
           recipeId: locked.recipeId,
           day: i < 3 ? `${i + 1}. jídlo` : 'Alternativa',
@@ -44,20 +40,19 @@ class MealGenerator {
         });
         usedIds.push(locked.recipeId);
       } else {
-        // Vygeneruj nové jídlo
-        const recipe = this.selectRecipe(usedIds);
+        const recipe = await this.selectRecipe(usedIds);
         if (!recipe) {
           selected.push(null);
           continue;
         }
-        
+
         selected.push({
           recipeId: recipe.id,
           day: i < 3 ? `${i + 1}. jídlo` : 'Alternativa',
           recipe: this.parseRecipe(recipe),
           locked: false
         });
-        
+
         usedIds.push(recipe.id);
       }
     }
@@ -65,9 +60,9 @@ class MealGenerator {
     return selected.filter(m => m !== null);
   }
 
-  regenerateSingleMeal(currentPlanIds = []) {
-    this.loadRecentHistory();
-    const recipe = this.selectRecipe(currentPlanIds);
+  async regenerateSingleMeal(currentPlanIds = []) {
+    await this.loadRecentHistory();
+    const recipe = await this.selectRecipe(currentPlanIds);
     return recipe ? {
       recipeId: recipe.id,
       recipe: this.parseRecipe(recipe),
@@ -76,12 +71,10 @@ class MealGenerator {
   }
 
   parseRecipe(dbRecipe) {
-    // Pokud už je to rozparsované (z locked meal), vrať to
     if (dbRecipe.ingredients && Array.isArray(dbRecipe.ingredients)) {
       return dbRecipe;
     }
-    
-    // Jinak parsuj z databáze
+
     return {
       id: dbRecipe.id,
       name: dbRecipe.name,

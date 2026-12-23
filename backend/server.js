@@ -16,23 +16,22 @@ app.use(cors());
 app.use(express.json());
 app.use(express.static(path.join(__dirname, '../frontend')));
 
-// Inicializace databáze
-initDatabase();
-
 // === API ENDPOINTS ===
 
 // GET: Načti všechny recepty (s volitelným filtrováním podle tagů)
-app.get('/api/recipes', (req, res) => {
+app.get('/api/recipes', async (req, res) => {
   try {
     const { tagIds } = req.query;
-    let recipes = recipeDb.getAll();
+    let recipes = await recipeDb.getAll();
 
     // Přidej tagy ke každému receptu
-    recipes = recipes.map(r => ({
-      ...r,
-      ingredients: JSON.parse(r.ingredients),
-      tags: tagDb.getByRecipeId(r.id)
-    }));
+    for (let i = 0; i < recipes.length; i++) {
+      recipes[i] = {
+        ...recipes[i],
+        ingredients: JSON.parse(recipes[i].ingredients),
+        tags: await tagDb.getByRecipeId(recipes[i].id)
+      };
+    }
 
     // Filtrování podle tagů, pokud jsou zadány
     if (tagIds) {
@@ -41,7 +40,6 @@ app.get('/api/recipes', (req, res) => {
 
       recipes = recipes.filter(recipe => {
         const recipeTagIds = recipe.tags.map(t => t.id);
-        // Recept musí mít všechny požadované tagy
         return filterTagIdNumbers.every(tagId => recipeTagIds.includes(tagId));
       });
     }
@@ -53,15 +51,15 @@ app.get('/api/recipes', (req, res) => {
 });
 
 // POST: Přidej nový recept (manuálně nebo import)
-app.post('/api/recipes', (req, res) => {
+app.post('/api/recipes', async (req, res) => {
   try {
     const { name, ingredients, instructions, source, tags } = req.body;
-    
+
     if (!name || !ingredients || !instructions) {
       return res.status(400).json({ error: 'Chybí povinná pole' });
     }
 
-    const recipeId = recipeDb.create({
+    const recipeId = await recipeDb.create({
       name,
       ingredients: Array.isArray(ingredients) ? ingredients : [ingredients],
       instructions,
@@ -79,15 +77,15 @@ app.post('/api/recipes', (req, res) => {
 app.post('/api/recipes/import', async (req, res) => {
   try {
     const { url } = req.body;
-    
+
     if (!url) {
       return res.status(400).json({ error: 'URL je povinná' });
     }
 
     const recipe = await scraper.scrapeRecipe(url);
-    
+
     // Automaticky ulož
-    const recipeId = recipeDb.create({
+    const recipeId = await recipeDb.create({
       ...recipe,
       tags: []
     });
@@ -99,20 +97,20 @@ app.post('/api/recipes/import', async (req, res) => {
 });
 
 // GET: Načti aktuální jídelníček
-app.get('/api/meal-plan', (req, res) => {
+app.get('/api/meal-plan', async (req, res) => {
   try {
     const monday = getMonday(new Date());
-    let plan = mealPlanDb.getCurrent();
+    let plan = await mealPlanDb.getCurrent();
 
     // Pokud neexistuje, vygeneruj nový
     if (!plan) {
-      const meals = generator.generateWeekPlan(4);
-      mealPlanDb.create(monday, meals);
-      
+      const meals = await generator.generateWeekPlan(4);
+      await mealPlanDb.create(monday, meals);
+
       // Ulož do historie
-      meals.forEach(m => {
-        historyDb.add(m.recipeId, monday);
-      });
+      for (const m of meals) {
+        await historyDb.add(m.recipeId, monday);
+      }
 
       plan = { week_start: monday, meals: JSON.stringify(meals) };
     }
@@ -125,12 +123,13 @@ app.get('/api/meal-plan', (req, res) => {
     res.status(500).json({ error: error.message });
   }
 });
+
 // POST: Vygeneruj nový týdenní plán
-app.post('/api/meal-plan/generate', (req, res) => {
+app.post('/api/meal-plan/generate', async (req, res) => {
   try {
     const monday = getMonday(new Date());
-    const existing = mealPlanDb.getCurrent();
-    
+    const existing = await mealPlanDb.getCurrent();
+
     // Získej zamknutá jídla z existujícího plánu
     let lockedMeals = [];
     if (existing) {
@@ -142,21 +141,21 @@ app.post('/api/meal-plan/generate', (req, res) => {
         recipe: meal.recipe
       }));
     }
-    
-    const meals = generator.generateWeekPlan(4, lockedMeals);
-    
+
+    const meals = await generator.generateWeekPlan(4, lockedMeals);
+
     if (existing) {
-      mealPlanDb.update(monday, meals);
+      await mealPlanDb.update(monday, meals);
     } else {
-      mealPlanDb.create(monday, meals);
+      await mealPlanDb.create(monday, meals);
     }
 
     // Ulož do historie pouze NEzamknutá jídla
-    meals.forEach(m => {
+    for (const m of meals) {
       if (!m.locked) {
-        historyDb.add(m.recipeId, monday);
+        await historyDb.add(m.recipeId, monday);
       }
-    });
+    }
 
     res.json({ meals });
   } catch (error) {
@@ -165,22 +164,22 @@ app.post('/api/meal-plan/generate', (req, res) => {
 });
 
 // POST: Přegeneruj jedno jídlo
-app.post('/api/meal-plan/regenerate', (req, res) => {
+app.post('/api/meal-plan/regenerate', async (req, res) => {
   try {
     const { mealIndex } = req.body;
     const monday = getMonday(new Date());
-    const plan = mealPlanDb.getCurrent();
-    
+    const plan = await mealPlanDb.getCurrent();
+
     if (!plan) {
       return res.status(404).json({ error: 'Jídelníček neexistuje' });
     }
 
     const meals = JSON.parse(plan.meals);
     const currentIds = meals.map(m => m.recipeId);
-    
+
     // Vygeneruj nové jídlo
-    const newMeal = generator.regenerateSingleMeal(currentIds);
-    
+    const newMeal = await generator.regenerateSingleMeal(currentIds);
+
     if (!newMeal) {
       return res.status(400).json({ error: 'Žádné další recepty k dispozici' });
     }
@@ -192,25 +191,26 @@ app.post('/api/meal-plan/regenerate', (req, res) => {
       recipe: newMeal.recipe
     };
 
-    mealPlanDb.update(monday, meals);
-    historyDb.add(newMeal.recipeId, monday);
+    await mealPlanDb.update(monday, meals);
+    await historyDb.add(newMeal.recipeId, monday);
 
     res.json({ meal: meals[mealIndex] });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
 });
+
 // PATCH: Aktualizuj hodnocení receptu
-app.patch('/api/recipes/:id/rating', (req, res) => {
+app.patch('/api/recipes/:id/rating', async (req, res) => {
   try {
     const { id } = req.params;
     const { rating } = req.body;
-    
+
     if (rating < 0 || rating > 5) {
       return res.status(400).json({ error: 'Hodnocení musí být 0-5' });
     }
 
-    recipeDb.updateRating(id, rating);
+    await recipeDb.updateRating(id, rating);
     res.json({ message: 'Hodnocení uloženo' });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -218,12 +218,12 @@ app.patch('/api/recipes/:id/rating', (req, res) => {
 });
 
 // PATCH: Aktualizuj poznámky receptu
-app.patch('/api/recipes/:id/notes', (req, res) => {
+app.patch('/api/recipes/:id/notes', async (req, res) => {
   try {
     const { id } = req.params;
     const { notes } = req.body;
 
-    recipeDb.updateNotes(id, notes);
+    await recipeDb.updateNotes(id, notes);
     res.json({ message: 'Poznámky uloženy' });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -231,16 +231,16 @@ app.patch('/api/recipes/:id/notes', (req, res) => {
 });
 
 // PUT: Aktualizuj celý recept
-app.put('/api/recipes/:id', (req, res) => {
+app.put('/api/recipes/:id', async (req, res) => {
   try {
     const { id } = req.params;
     const { name, ingredients, instructions, source, tags } = req.body;
-    
+
     if (!name || !ingredients || !instructions) {
       return res.status(400).json({ error: 'Chybí povinná pole' });
     }
 
-    recipeDb.update(id, {
+    await recipeDb.update(id, {
       name,
       ingredients: Array.isArray(ingredients) ? ingredients : [ingredients],
       instructions,
@@ -255,10 +255,10 @@ app.put('/api/recipes/:id', (req, res) => {
 });
 
 // DELETE: Smaž recept
-app.delete('/api/recipes/:id', (req, res) => {
+app.delete('/api/recipes/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    recipeDb.delete(id);
+    await recipeDb.delete(id);
     res.json({ message: 'Recept smazán' });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -266,26 +266,26 @@ app.delete('/api/recipes/:id', (req, res) => {
 });
 
 // PATCH: Zamkni/odemkni jídlo v jídelníčku
-app.patch('/api/meal-plan/lock', (req, res) => {
+app.patch('/api/meal-plan/lock', async (req, res) => {
   try {
     const { mealIndex, locked } = req.body;
     const monday = getMonday(new Date());
-    const plan = mealPlanDb.getCurrent();
-    
+    const plan = await mealPlanDb.getCurrent();
+
     if (!plan) {
       return res.status(404).json({ error: 'Jídelníček neexistuje' });
     }
 
     const meals = JSON.parse(plan.meals);
-    
+
     if (mealIndex < 0 || mealIndex >= meals.length) {
       return res.status(400).json({ error: 'Neplatný index jídla' });
     }
-    
+
     meals[mealIndex].locked = locked;
-    
-    mealPlanDb.update(monday, meals);
-    
+
+    await mealPlanDb.update(monday, meals);
+
     res.json({ message: 'Zámek aktualizován', meal: meals[mealIndex] });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -295,9 +295,9 @@ app.patch('/api/meal-plan/lock', (req, res) => {
 // === TAGY ===
 
 // GET: Načti všechny tagy
-app.get('/api/tags', (req, res) => {
+app.get('/api/tags', async (req, res) => {
   try {
-    const tags = tagDb.getAll();
+    const tags = await tagDb.getAll();
     res.json(tags);
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -305,7 +305,7 @@ app.get('/api/tags', (req, res) => {
 });
 
 // POST: Vytvoř nový tag
-app.post('/api/tags', (req, res) => {
+app.post('/api/tags', async (req, res) => {
   try {
     const { name, category } = req.body;
 
@@ -317,10 +317,10 @@ app.post('/api/tags', (req, res) => {
       return res.status(400).json({ error: 'Kategorie musí být "type" nebo "time"' });
     }
 
-    const tagId = tagDb.create(name, category);
+    const tagId = await tagDb.create(name, category);
     res.json({ id: tagId, message: 'Tag vytvořen' });
   } catch (error) {
-    if (error.message.includes('UNIQUE')) {
+    if (error.message.includes('UNIQUE') || error.message.includes('unique')) {
       return res.status(400).json({ error: 'Tag s tímto názvem již existuje' });
     }
     res.status(500).json({ error: error.message });
@@ -328,7 +328,7 @@ app.post('/api/tags', (req, res) => {
 });
 
 // PUT: Aktualizuj tag
-app.put('/api/tags/:id', (req, res) => {
+app.put('/api/tags/:id', async (req, res) => {
   try {
     const { id } = req.params;
     const { name, category } = req.body;
@@ -341,10 +341,10 @@ app.put('/api/tags/:id', (req, res) => {
       return res.status(400).json({ error: 'Kategorie musí být "type" nebo "time"' });
     }
 
-    tagDb.update(id, name, category);
+    await tagDb.update(id, name, category);
     res.json({ message: 'Tag aktualizován' });
   } catch (error) {
-    if (error.message.includes('UNIQUE')) {
+    if (error.message.includes('UNIQUE') || error.message.includes('unique')) {
       return res.status(400).json({ error: 'Tag s tímto názvem již existuje' });
     }
     res.status(500).json({ error: error.message });
@@ -352,10 +352,10 @@ app.put('/api/tags/:id', (req, res) => {
 });
 
 // DELETE: Smaž tag
-app.delete('/api/tags/:id', (req, res) => {
+app.delete('/api/tags/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    tagDb.delete(id);
+    await tagDb.delete(id);
     res.json({ message: 'Tag smazán' });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -363,10 +363,10 @@ app.delete('/api/tags/:id', (req, res) => {
 });
 
 // GET: Načti tagy pro konkrétní recept
-app.get('/api/recipes/:id/tags', (req, res) => {
+app.get('/api/recipes/:id/tags', async (req, res) => {
   try {
     const { id } = req.params;
-    const tags = tagDb.getByRecipeId(id);
+    const tags = await tagDb.getByRecipeId(id);
     res.json(tags);
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -374,7 +374,7 @@ app.get('/api/recipes/:id/tags', (req, res) => {
 });
 
 // POST: Přiřaď tagy k receptu
-app.post('/api/recipes/:id/tags', (req, res) => {
+app.post('/api/recipes/:id/tags', async (req, res) => {
   try {
     const { id } = req.params;
     const { tagIds } = req.body;
@@ -383,7 +383,7 @@ app.post('/api/recipes/:id/tags', (req, res) => {
       return res.status(400).json({ error: 'tagIds musí být pole' });
     }
 
-    tagDb.setRecipeTags(id, tagIds);
+    await tagDb.setRecipeTags(id, tagIds);
     res.json({ message: 'Tagy přiřazeny' });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -391,11 +391,16 @@ app.post('/api/recipes/:id/tags', (req, res) => {
 });
 
 // Spuštění serveru
-app.listen(PORT, () => {
-  console.log(`🍽️  Jídelníček běží na http://localhost:${PORT}`);
-  console.log(`📊 Databáze: ${path.join(__dirname, 'db.sqlite')}`);
-  if (!CLAUDE_API_KEY) {
-    console.log('⚠️  Claude API klíč není nastaven - import z URL nebude fungovat');
-    console.log('   Nastav: export CLAUDE_API_KEY="tvůj-klíč"');
-  }
-});
+async function startServer() {
+  await initDatabase();
+
+  app.listen(PORT, () => {
+    console.log(`🍽️  Jídelníček běží na http://localhost:${PORT}`);
+    if (!CLAUDE_API_KEY) {
+      console.log('⚠️  Claude API klíč není nastaven - import z URL nebude fungovat');
+      console.log('   Nastav: export CLAUDE_API_KEY="tvůj-klíč"');
+    }
+  });
+}
+
+startServer();

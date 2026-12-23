@@ -1,128 +1,215 @@
+const { Pool } = require('pg');
 const initSqlJs = require('sql.js');
 const fs = require('fs');
 const path = require('path');
 
-const dbPath = path.join(__dirname, 'db.sqlite');
+const DATABASE_URL = process.env.DATABASE_URL;
+const USE_POSTGRES = !!DATABASE_URL;
+
 let db = null;
+let pool = null;
+
+const dbPath = path.join(__dirname, 'db.sqlite');
 
 async function initDatabase() {
-  const SQL = await initSqlJs();
-  
-  if (fs.existsSync(dbPath)) {
-    const buffer = fs.readFileSync(dbPath);
-    db = new SQL.Database(buffer);
+  if (USE_POSTGRES) {
+    console.log('📦 Databáze: PostgreSQL');
+    pool = new Pool({
+      connectionString: DATABASE_URL,
+      ssl: { rejectUnauthorized: false }
+    });
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS recipes (
+        id SERIAL PRIMARY KEY,
+        name TEXT NOT NULL,
+        ingredients TEXT NOT NULL,
+        instructions TEXT NOT NULL,
+        source TEXT,
+        tags TEXT,
+        rating INTEGER DEFAULT 0,
+        notes TEXT DEFAULT '',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE TABLE IF NOT EXISTS meal_plans (
+        id SERIAL PRIMARY KEY,
+        week_start DATE NOT NULL,
+        meals TEXT NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE TABLE IF NOT EXISTS recipe_history (
+        id SERIAL PRIMARY KEY,
+        recipe_id INTEGER,
+        used_at DATE
+      );
+
+      CREATE TABLE IF NOT EXISTS tags (
+        id SERIAL PRIMARY KEY,
+        name TEXT NOT NULL UNIQUE,
+        category TEXT NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE TABLE IF NOT EXISTS recipe_tags (
+        recipe_id INTEGER NOT NULL,
+        tag_id INTEGER NOT NULL,
+        PRIMARY KEY (recipe_id, tag_id)
+      );
+    `);
+
+    console.log('Databáze inicializována');
   } else {
-    db = new SQL.Database();
+    console.log('📦 Databáze:', dbPath);
+    const SQL = await initSqlJs();
+
+    if (fs.existsSync(dbPath)) {
+      const buffer = fs.readFileSync(dbPath);
+      db = new SQL.Database(buffer);
+    } else {
+      db = new SQL.Database();
+    }
+
+    db.run(`
+      CREATE TABLE IF NOT EXISTS recipes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        ingredients TEXT NOT NULL,
+        instructions TEXT NOT NULL,
+        source TEXT,
+        tags TEXT,
+        rating INTEGER DEFAULT 0,
+        notes TEXT DEFAULT "",
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE TABLE IF NOT EXISTS meal_plans (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        week_start DATE NOT NULL,
+        meals TEXT NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE TABLE IF NOT EXISTS recipe_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        recipe_id INTEGER,
+        used_at DATE,
+        FOREIGN KEY (recipe_id) REFERENCES recipes(id)
+      );
+
+      CREATE TABLE IF NOT EXISTS tags (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL UNIQUE,
+        category TEXT NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE TABLE IF NOT EXISTS recipe_tags (
+        recipe_id INTEGER NOT NULL,
+        tag_id INTEGER NOT NULL,
+        PRIMARY KEY (recipe_id, tag_id),
+        FOREIGN KEY (recipe_id) REFERENCES recipes(id) ON DELETE CASCADE,
+        FOREIGN KEY (tag_id) REFERENCES tags(id) ON DELETE CASCADE
+      );
+    `);
+
+    saveDatabase();
+    console.log('Databáze inicializována');
   }
-
-  db.run(`
-    CREATE TABLE IF NOT EXISTS recipes (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      name TEXT NOT NULL,
-      ingredients TEXT NOT NULL,
-      instructions TEXT NOT NULL,
-      source TEXT,
-      tags TEXT,
-      rating INTEGER DEFAULT 0,
-      notes TEXT DEFAULT "",
-      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-    );
-
-    CREATE TABLE IF NOT EXISTS meal_plans (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      week_start DATE NOT NULL,
-      meals TEXT NOT NULL,
-      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-    );
-
-    CREATE TABLE IF NOT EXISTS recipe_history (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      recipe_id INTEGER,
-      used_at DATE,
-      FOREIGN KEY (recipe_id) REFERENCES recipes(id)
-    );
-
-    CREATE TABLE IF NOT EXISTS tags (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      name TEXT NOT NULL UNIQUE,
-      category TEXT NOT NULL,
-      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-    );
-
-    CREATE TABLE IF NOT EXISTS recipe_tags (
-      recipe_id INTEGER NOT NULL,
-      tag_id INTEGER NOT NULL,
-      PRIMARY KEY (recipe_id, tag_id),
-      FOREIGN KEY (recipe_id) REFERENCES recipes(id) ON DELETE CASCADE,
-      FOREIGN KEY (tag_id) REFERENCES tags(id) ON DELETE CASCADE
-    );
-  `);
-  
-  saveDatabase();
-  console.log('Databáze inicializována');
 }
 
 function saveDatabase() {
-  if (!db) return;
+  if (!db || USE_POSTGRES) return;
   const data = db.export();
   const buffer = Buffer.from(data);
   fs.writeFileSync(dbPath, buffer);
 }
 
-function runSQL(sql, params = []) {
-  if (!db) throw new Error('Databáze není inicializována');
-  const result = db.run(sql, params);
-  saveDatabase();
-  return result;
-}
-
-function querySQL(sql, params = []) {
-  if (!db) throw new Error('Databáze není inicializována');
-  const stmt = db.prepare(sql);
-  if (params.length > 0) stmt.bind(params);
-  const results = [];
-  while (stmt.step()) {
-    results.push(stmt.getAsObject());
+async function runSQL(sql, params = []) {
+  if (USE_POSTGRES) {
+    const pgSql = sql.replace(/\?/g, (_, i) => `$${params.indexOf(_) + 1}`);
+    let paramIndex = 0;
+    const pgSqlFixed = sql.replace(/\?/g, () => `$${++paramIndex}`);
+    await pool.query(pgSqlFixed, params);
+  } else {
+    if (!db) throw new Error('Databáze není inicializována');
+    db.run(sql, params);
+    saveDatabase();
   }
-  stmt.free();
-  return results;
 }
 
-function queryOneSQL(sql, params = []) {
-  const results = querySQL(sql, params);
+async function querySQL(sql, params = []) {
+  if (USE_POSTGRES) {
+    let paramIndex = 0;
+    const pgSql = sql.replace(/\?/g, () => `$${++paramIndex}`);
+    const result = await pool.query(pgSql, params);
+    return result.rows;
+  } else {
+    if (!db) throw new Error('Databáze není inicializována');
+    const stmt = db.prepare(sql);
+    if (params.length > 0) stmt.bind(params);
+    const results = [];
+    while (stmt.step()) {
+      results.push(stmt.getAsObject());
+    }
+    stmt.free();
+    return results;
+  }
+}
+
+async function queryOneSQL(sql, params = []) {
+  const results = await querySQL(sql, params);
   return results.length > 0 ? results[0] : null;
 }
 
 const recipeDb = {
-  getAll: () => {
-    return querySQL('SELECT * FROM recipes ORDER BY created_at DESC');
+  getAll: async () => {
+    return await querySQL('SELECT * FROM recipes ORDER BY created_at DESC');
   },
 
-  getById: (id) => {
-    return queryOneSQL('SELECT * FROM recipes WHERE id = ?', [id]);
+  getById: async (id) => {
+    return await queryOneSQL('SELECT * FROM recipes WHERE id = ?', [id]);
   },
 
-  create: (recipe) => {
-    runSQL(
-      `INSERT INTO recipes (name, ingredients, instructions, source, tags, rating, notes)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [
-        recipe.name,
-        JSON.stringify(recipe.ingredients),
-        recipe.instructions,
-        recipe.source || null,
-        JSON.stringify(recipe.tags || []),
-        recipe.rating || 0,
-        recipe.notes || ''
-      ]
-    );
-    const result = queryOneSQL('SELECT last_insert_rowid() as id');
-    return result.id;
+  create: async (recipe) => {
+    if (USE_POSTGRES) {
+      const result = await pool.query(
+        `INSERT INTO recipes (name, ingredients, instructions, source, tags, rating, notes)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+        [
+          recipe.name,
+          JSON.stringify(recipe.ingredients),
+          recipe.instructions,
+          recipe.source || null,
+          JSON.stringify(recipe.tags || []),
+          recipe.rating || 0,
+          recipe.notes || ''
+        ]
+      );
+      return result.rows[0].id;
+    } else {
+      await runSQL(
+        `INSERT INTO recipes (name, ingredients, instructions, source, tags, rating, notes)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+          recipe.name,
+          JSON.stringify(recipe.ingredients),
+          recipe.instructions,
+          recipe.source || null,
+          JSON.stringify(recipe.tags || []),
+          recipe.rating || 0,
+          recipe.notes || ''
+        ]
+      );
+      const result = await queryOneSQL('SELECT last_insert_rowid() as id');
+      return result.id;
+    }
   },
 
-  update: (id, recipe) => {
-    runSQL(
-      `UPDATE recipes 
+  update: async (id, recipe) => {
+    await runSQL(
+      `UPDATE recipes
        SET name = ?, ingredients = ?, instructions = ?, source = ?, tags = ?, rating = ?, notes = ?
        WHERE id = ?`,
       [
@@ -138,34 +225,34 @@ const recipeDb = {
     );
   },
 
-  updateRating: (id, rating) => {
-    runSQL('UPDATE recipes SET rating = ? WHERE id = ?', [rating, id]);
+  updateRating: async (id, rating) => {
+    await runSQL('UPDATE recipes SET rating = ? WHERE id = ?', [rating, id]);
   },
 
-  updateNotes: (id, notes) => {
-    runSQL('UPDATE recipes SET notes = ? WHERE id = ?', [notes, id]);
+  updateNotes: async (id, notes) => {
+    await runSQL('UPDATE recipes SET notes = ? WHERE id = ?', [notes, id]);
   },
 
-  delete: (id) => {
-    runSQL('DELETE FROM recipes WHERE id = ?', [id]);
+  delete: async (id) => {
+    await runSQL('DELETE FROM recipes WHERE id = ?', [id]);
   }
 };
 
 const mealPlanDb = {
-  getCurrent: () => {
+  getCurrent: async () => {
     const monday = getMonday(new Date());
-    return queryOneSQL('SELECT * FROM meal_plans WHERE week_start = ?', [monday]);
+    return await queryOneSQL('SELECT * FROM meal_plans WHERE week_start = ?', [monday]);
   },
 
-  create: (weekStart, meals) => {
-    runSQL(
+  create: async (weekStart, meals) => {
+    await runSQL(
       'INSERT INTO meal_plans (week_start, meals) VALUES (?, ?)',
       [weekStart, JSON.stringify(meals)]
     );
   },
 
-  update: (weekStart, meals) => {
-    runSQL(
+  update: async (weekStart, meals) => {
+    await runSQL(
       'UPDATE meal_plans SET meals = ? WHERE week_start = ?',
       [JSON.stringify(meals), weekStart]
     );
@@ -173,17 +260,17 @@ const mealPlanDb = {
 };
 
 const historyDb = {
-  add: (recipeId, date) => {
-    runSQL(
+  add: async (recipeId, date) => {
+    await runSQL(
       'INSERT INTO recipe_history (recipe_id, used_at) VALUES (?, ?)',
       [recipeId, date]
     );
   },
 
-  getRecent: (weeks = 4) => {
+  getRecent: async (weeks = 4) => {
     const cutoffDate = new Date();
     cutoffDate.setDate(cutoffDate.getDate() - (weeks * 7));
-    return querySQL(
+    return await querySQL(
       `SELECT recipe_id, COUNT(*) as count
        FROM recipe_history
        WHERE used_at >= ?
@@ -195,36 +282,44 @@ const historyDb = {
 };
 
 const tagDb = {
-  getAll: () => {
-    return querySQL('SELECT * FROM tags ORDER BY category, name');
+  getAll: async () => {
+    return await querySQL('SELECT * FROM tags ORDER BY category, name');
   },
 
-  getById: (id) => {
-    return queryOneSQL('SELECT * FROM tags WHERE id = ?', [id]);
+  getById: async (id) => {
+    return await queryOneSQL('SELECT * FROM tags WHERE id = ?', [id]);
   },
 
-  create: (name, category) => {
-    runSQL(
-      'INSERT INTO tags (name, category) VALUES (?, ?)',
-      [name, category]
-    );
-    const result = queryOneSQL('SELECT last_insert_rowid() as id');
-    return result.id;
+  create: async (name, category) => {
+    if (USE_POSTGRES) {
+      const result = await pool.query(
+        'INSERT INTO tags (name, category) VALUES ($1, $2) RETURNING id',
+        [name, category]
+      );
+      return result.rows[0].id;
+    } else {
+      await runSQL(
+        'INSERT INTO tags (name, category) VALUES (?, ?)',
+        [name, category]
+      );
+      const result = await queryOneSQL('SELECT last_insert_rowid() as id');
+      return result.id;
+    }
   },
 
-  update: (id, name, category) => {
-    runSQL(
+  update: async (id, name, category) => {
+    await runSQL(
       'UPDATE tags SET name = ?, category = ? WHERE id = ?',
       [name, category, id]
     );
   },
 
-  delete: (id) => {
-    runSQL('DELETE FROM tags WHERE id = ?', [id]);
+  delete: async (id) => {
+    await runSQL('DELETE FROM tags WHERE id = ?', [id]);
   },
 
-  getByRecipeId: (recipeId) => {
-    return querySQL(
+  getByRecipeId: async (recipeId) => {
+    return await querySQL(
       `SELECT t.* FROM tags t
        INNER JOIN recipe_tags rt ON t.id = rt.tag_id
        WHERE rt.recipe_id = ?
@@ -233,31 +328,43 @@ const tagDb = {
     );
   },
 
-  addToRecipe: (recipeId, tagId) => {
-    runSQL(
-      'INSERT OR IGNORE INTO recipe_tags (recipe_id, tag_id) VALUES (?, ?)',
-      [recipeId, tagId]
-    );
+  addToRecipe: async (recipeId, tagId) => {
+    if (USE_POSTGRES) {
+      await pool.query(
+        'INSERT INTO recipe_tags (recipe_id, tag_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+        [recipeId, tagId]
+      );
+    } else {
+      await runSQL(
+        'INSERT OR IGNORE INTO recipe_tags (recipe_id, tag_id) VALUES (?, ?)',
+        [recipeId, tagId]
+      );
+    }
   },
 
-  removeFromRecipe: (recipeId, tagId) => {
-    runSQL(
+  removeFromRecipe: async (recipeId, tagId) => {
+    await runSQL(
       'DELETE FROM recipe_tags WHERE recipe_id = ? AND tag_id = ?',
       [recipeId, tagId]
     );
   },
 
-  setRecipeTags: (recipeId, tagIds) => {
-    // Nejdřív smaž všechny existující tagy pro tento recept
-    runSQL('DELETE FROM recipe_tags WHERE recipe_id = ?', [recipeId]);
+  setRecipeTags: async (recipeId, tagIds) => {
+    await runSQL('DELETE FROM recipe_tags WHERE recipe_id = ?', [recipeId]);
 
-    // Pak přidej nové
-    tagIds.forEach(tagId => {
-      runSQL(
-        'INSERT INTO recipe_tags (recipe_id, tag_id) VALUES (?, ?)',
-        [recipeId, tagId]
-      );
-    });
+    for (const tagId of tagIds) {
+      if (USE_POSTGRES) {
+        await pool.query(
+          'INSERT INTO recipe_tags (recipe_id, tag_id) VALUES ($1, $2)',
+          [recipeId, tagId]
+        );
+      } else {
+        await runSQL(
+          'INSERT INTO recipe_tags (recipe_id, tag_id) VALUES (?, ?)',
+          [recipeId, tagId]
+        );
+      }
+    }
   }
 };
 
